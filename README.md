@@ -24,7 +24,7 @@ Rinkhals-Timelapse is a lightweight Docker-based tool that automatically creates
 ```yaml
 services:
   rinkhals-timelapse:
-    image: ghcr.io/aenima1337/rinkhals-timelapse:latest
+    image: ghcr.io/fabunator/rinkhals-timelapse:latest
     container_name: rinkhals-timelapse
     restart: unless-stopped
     network_mode: host

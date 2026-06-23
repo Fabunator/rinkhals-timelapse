@@ -40,9 +40,24 @@ print_progress = 0
 current_interval = 0
 last_snap_time = 0
 last_image_ts = 0 
+render_lock = threading.Lock()
 
 def log_it(msg):
     LOG_STACK.appendleft(f"[{time.strftime('%H:%M:%S')}] {msg}")
+
+def start_render_thread(job_name):
+    if not render_lock.acquire(blocking=False):
+        log_it("Render skipped: already running.")
+        return False
+
+    def locked_render():
+        try:
+            render_video(job_name)
+        finally:
+            render_lock.release()
+
+    threading.Thread(target=locked_render).start()
+    return True
 
 def render_video(job_name="manual_render"):
     timestamp = time.strftime("%Y-%m-%d_%H-%M")
@@ -111,7 +126,7 @@ def monitor_loop():
                     log_it(f"Print stopped (State: {state})")
                     if state == "complete" or print_progress >= 100:
                         log_it("Auto-Render...")
-                        threading.Thread(target=render_video, args=(job_filename,)).start()
+                        start_render_thread(job_filename)
                     last_layer = -1
                     continue
                 
@@ -154,7 +169,7 @@ def status_api():
 def manual_render():
     if is_printing:
         return "Not possible during active print", 400
-    threading.Thread(target=render_video, args=("manual_job",)).start()
+    start_render_thread("manual_job")
     return redirect('/')
 
 # --- WEB INTERFACE ---
