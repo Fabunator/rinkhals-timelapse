@@ -332,8 +332,8 @@ HTML_TEMPLATE = """
         }
     </script>
 <div style="text-align: center; padding: 20px; font-size: 10px; color: #64748b;">
-        Rinkhals Timelapse v1.1 | Created by aenima1337</strong> | 
-        <a href="https://github.com/aenima1337/Rinkhals-Timelapse" target="_blank" style="color: #64748b;">GitHub</a>
+        Rinkhals Timelapse v1.0.3 | Created by aenima1337</strong> | forked by fabunator</strong>
+        <a href="https://github.com/fabunator/Rinkhals-Timelapse" target="_blank" style="color: #64748b;">GitHub</a>
     </div>
 </body>
 </html>
@@ -348,7 +348,8 @@ def index():
 @app.route('/save_config', methods=['POST'])
 def save_config():
     global config
-    config['printer_ip'], config['mode'] = request.form.get('ip'), request.form.get('mode')
+    printer_ip = request.form.get('ip') if request.form.get('ip') else os.environ.get("PRINTER_IP")
+    config['printer_ip'], config['mode'] = printer_ip, request.form.get('mode')
     with open(CONFIG_FILE, "w") as f: json.dump(config, f)
     return redirect('/')
 
