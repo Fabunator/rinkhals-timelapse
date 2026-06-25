@@ -83,14 +83,10 @@ def render_video(job_name="manual_render"):
     except Exception as e:
         log_it(f"Render Error: {e}")
 
-def get_smart_interval(filename):
+def get_smart_interval(total_time):
     try:
-        url = f"http://{config['printer_ip']}/server/files/metadata?filename={filename}"
-        r = requests.get(url, timeout=2)
-        meta = r.json()
-        estimated_time = meta['result'].get('estimated_time', 0)
-        if estimated_time > 0:
-            calc = max(5, min(estimated_time / 450, 60))
+        if total_time > 0:
+            calc = max(5, min(total_time / 450, 60))
             return int(calc)
     except: pass
     return 15
@@ -109,13 +105,14 @@ def monitor_loop():
             is_active = stats["virtual_sdcard"].get("is_active", False)
             current_layer = stats["virtual_sdcard"].get("current_layer", 0)
             print_progress = int(stats["virtual_sdcard"].get("progress", 0) * 100)
+            total_time = stats["virtual_sdcard"].get("total_time", 0)
             
             if state == "printing" and is_active and not is_printing:
                 is_printing = True
                 job_filename = filename
                 log_it("Print started.")
                 if config['mode'] == 'time':
-                    current_interval = get_smart_interval(filename)
+                    current_interval = get_smart_interval(total_time)
                     log_it(f"Smart Mode: {current_interval}s")
                 else:
                     current_interval = 0
@@ -332,7 +329,7 @@ HTML_TEMPLATE = """
         }
     </script>
 <div style="text-align: center; padding: 20px; font-size: 10px; color: #64748b;">
-        Rinkhals Timelapse v1.0.3 | Created by aenima1337</strong> | forked by fabunator</strong>
+        Rinkhals Timelapse v1.0.4 | Created by aenima1337</strong> | forked by fabunator</strong>
         <a href="https://github.com/fabunator/Rinkhals-Timelapse" target="_blank" style="color: #64748b;">GitHub</a>
     </div>
 </body>
