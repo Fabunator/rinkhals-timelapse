@@ -41,9 +41,22 @@ current_interval = 0
 last_snap_time = 0
 last_image_ts = 0 
 render_lock = threading.Lock()
+STATE_CONFIRMATIONS = 3  # monitor polls are 2 seconds apart
 
 def log_it(msg):
     LOG_STACK.appendleft(f"[{time.strftime('%H:%M:%S')}] {msg}")
+
+def take_snapshot():
+    global last_image_ts
+    ts_idx = int(time.time() * 10)
+    response = requests.get(f"http://{config['printer_ip']}/webcam/?action=snapshot", timeout=5)
+    response.raise_for_status()
+    img_data = response.content
+    if not img_data:
+        raise ValueError("Webcam returned an empty snapshot")
+    with open(f"{SNAPSHOT_DIR}/frame_{ts_idx}.jpg", "wb") as f:
+        f.write(img_data)
+    last_image_ts = time.time()
 
 def start_render_thread(job_name):
     if not render_lock.acquire(blocking=False):
@@ -56,7 +69,12 @@ def start_render_thread(job_name):
         finally:
             render_lock.release()
 
-    threading.Thread(target=locked_render).start()
+    thread = threading.Thread(target=locked_render, daemon=True)
+    try:
+        thread.start()
+    except Exception:
+        render_lock.release()
+        raise
     return True
 
 def render_video(job_name="manual_render"):
@@ -92,9 +110,11 @@ def get_smart_interval(total_time):
     return 15
 
 def monitor_loop():
-    global last_layer, is_printing, print_progress, current_interval, last_snap_time, last_image_ts
+    global last_layer, is_printing, print_progress, current_interval, last_snap_time
     log_it("System ready.")
     job_filename = ""
+    candidate_signature = None
+    candidate_count = 0
     
     while True:
         try:
@@ -106,11 +126,24 @@ def monitor_loop():
             current_layer = stats["virtual_sdcard"].get("current_layer", 0)
             print_progress = int(stats["virtual_sdcard"].get("progress", 0) * 100)
             total_time = stats["virtual_sdcard"].get("total_time", 0)
+
+            reported_printing = state == "printing" and is_active
+            signature = (state, is_active, print_progress >= 100)
+            if signature == candidate_signature:
+                candidate_count += 1
+            else:
+                candidate_signature = signature
+                candidate_count = 1
+            confirmed_printing = candidate_count >= STATE_CONFIRMATIONS
             
-            if state == "printing" and is_active and not is_printing:
+            if confirmed_printing and not is_printing:
                 is_printing = True
                 job_filename = filename
                 log_it("Print started.")
+                try:
+                    take_snapshot()
+                except Exception as e:
+                    log_it(f"Snapshot Error: {e}")
                 if config['mode'] == 'time':
                     current_interval = get_smart_interval(total_time)
                     log_it(f"Smart Mode: {current_interval}s")
@@ -118,11 +151,16 @@ def monitor_loop():
                     current_interval = 0
             
             if is_printing:
-                if not is_active or state in ["complete", "standby", "error", "cancelled"] or print_progress >= 100:
+                if confirmed_printing and not reported_printing:
                     is_printing = False
                     log_it(f"Print stopped (State: {state})")
                     if state == "complete" or print_progress >= 100:
                         log_it("Auto-Render...")
+                        time.sleep(10)  # slight delay to ensure last snapshot is captured
+                        try:
+                            take_snapshot() # take one last snapshot without the printhead
+                        except Exception as e:
+                            log_it(f"Final snapshot error: {e}")
                         start_render_thread(job_filename)
                     last_layer = -1
                     continue
@@ -139,13 +177,12 @@ def monitor_loop():
                         last_snap_time = now
 
                 if take_snap:
-                    ts_idx = int(time.time() * 10) 
-                    img_data = requests.get(f"http://{config['printer_ip']}/webcam/?action=snapshot", timeout=5).content
-                    with open(f"{SNAPSHOT_DIR}/frame_{ts_idx}.jpg", "wb") as f:
-                        f.write(img_data)
-                    last_image_ts = time.time()
+                    take_snapshot()
 
-        except: pass
+        except Exception as e:
+            candidate_signature = None
+            candidate_count = 0
+            log_it(f"Monitor Error: {e}")
         time.sleep(2)
 
 # --- API ENDPOINTS ---
