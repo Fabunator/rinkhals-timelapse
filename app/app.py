@@ -136,7 +136,7 @@ def monitor_loop():
                 candidate_count = 1
             confirmed_printing = candidate_count >= STATE_CONFIRMATIONS
             
-            if confirmed_printing and not is_printing:
+            if confirmed_printing and reported_printing and not is_printing:
                 is_printing = True
                 job_filename = filename
                 log_it("Print started.")
